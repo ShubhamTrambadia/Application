@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timetable Scheduler | Admin Dashboard</title>
+    <!-- Google Fonts Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <!-- SheetJS (Local Copy) -->
+    <script src="lib/xlsx.full.min.js"></script>
+    <!-- Local Database Service -->
+    <script src="db.js"></script>
+    <!-- Scheduling Generation Engine -->
+    <script src="solver.js"></script>
+</head>
+<body>
+    <!-- App Container -->
+    <div class="app-layout">
+        <!-- Top Navigation Bar -->
+        <header class="app-header">
+            <div class="header-brand">
+                <div class="brand-icon">📅</div>
+                <div class="brand-text">
+                    <h1>Radiant Schedule</h1>
+                    <span class="brand-tagline">Timetable & Resource Optimizer</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button id="howToUseBtn" class="btn btn-secondary">
+                    <span class="icon">❓</span> How to Use
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="app-main">
+            <div class="grid-container">
+                <!-- Left Sidebar: Settings & Upload -->
+                <section class="sidebar-section">
+                    <!-- Scheduler Settings Card -->
+                    <div class="card settings-card">
+                        <div class="card-header">
+                            <h2 class="card-title">1. Schedule Horizon</h2>
+                        </div>
+                        <div class="card-body">
+                            <!-- Plan Start Date -->
+                            <div class="form-group">
+                                <label for="startDate">
+                                    Start Date
+                                    <span class="info-icon" data-tooltip="The first day of the schedule generation period (e.g. 2026-08-01).">ℹ️</span>
+                                </label>
+                                <input type="date" id="startDate" name="startDate" placeholder="YYYY-MM-DD">
+                            </div>
+
+                            <!-- Plan End Date -->
+                            <div class="form-group">
+                                <label for="endDate">
+                                    End Date
+                                    <span class="info-icon" data-tooltip="The last day of the schedule generation period (e.g. 2026-08-31).">ℹ️</span>
+                                </label>
+                                <input type="date" id="endDate" name="endDate" placeholder="YYYY-MM-DD">
+                            </div>
+
+                            <!-- Default Absent Days -->
+                            <div class="form-group">
+                                <label>
+                                    Default Absent Days
+                                    <span class="info-icon" data-tooltip="Select days of the week that should be automatically set as 'Absent' for all resources unless overridden.">ℹ️</span>
+                                </label>
+                                <div class="checkbox-group">
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" id="absentSat" checked> Saturday
+                                    </label>
+                                    <label class="checkbox-label">
+                                        <input type="checkbox" id="absentSun" checked> Sunday
+                                    </label>
+                                </div>
+                            </div>
+                            <button id="clearDataBtn" class="btn btn-secondary btn-full mt-4" style="margin-top: 1rem; border-color: rgba(239,68,68,0.3); color: #ef4444;">
+                                🗑️ Reset Dashboard Data
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Excel Upload Card -->
+                    <div class="card upload-card">
+                        <div class="card-header">
+                            <h2 class="card-title">2. Import Data</h2>
+                        </div>
+                        <div class="card-body">
+                            <p class="section-desc">Download our standardized Excel template, fill in your resources, departments, availability guidelines, and re-upload here.</p>
+                            
+                            <button id="downloadTemplateBtn" class="btn btn-primary btn-full mb-4">
+                                <span class="icon">📥</span> Download Excel Template
+                            </button>
+
+                            <div class="drop-zone" id="dropZone">
+                                <span class="drop-zone-icon">📁</span>
+                                <span class="drop-zone-text">Drag & drop your Excel file here or</span>
+                                <label for="fileInput" class="btn btn-outline">
+                                    Browse Files
+                                </label>
+                                <input type="file" id="fileInput" accept=".xlsx, .xls" style="display: none;">
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Right Content Area: Results & Validation Report -->
+                <section class="content-section">
+                    <!-- Status / Summary Card -->
+                    <div class="card status-card" id="statusCard">
+                        <div class="card-header">
+                            <h2 class="card-title">Import & Validation Status</h2>
+                        </div>
+                        <div class="card-body empty-state" id="statusContent">
+                            <div class="empty-state-icon">📊</div>
+                            <h3>No Template Uploaded Yet</h3>
+                            <p>Upload a completed Excel schedule template to validate your inputs and prepare for schedule generation.</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Generated Schedule Timetable Card (Initially Hidden) -->
+                    <div class="card schedule-card hidden" id="scheduleCard">
+                        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                            <h2 class="card-title">📅 Timetable Grid</h2>
+                            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                <button id="viewByResourceBtn" class="btn btn-secondary btn-sm active" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">By Resource</button>
+                                <button id="viewByDeptBtn" class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">By Department</button>
+                                <button id="exportExcelBtn" class="btn btn-outline btn-sm" style="padding: 0.35rem 0.75rem; font-size: 0.8rem; border-width: 1px; color: var(--success); border-color: var(--success);">📤 Export Schedule</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="scheduleGridContainer" class="table-responsive"></div>
+                        </div>
+                    </div>
+
+                    <!-- Preview Data Card (Initially Hidden) -->
+                    <div class="card data-preview-card hidden" id="previewCard">
+                        <div class="card-header tab-header">
+                            <button class="tab-btn active" data-target="staffTableContainer">Staff</button>
+                            <button class="tab-btn" data-target="deptTableContainer">Departments</button>
+                            <button class="tab-btn" data-target="mappingTableContainer">Mapping</button>
+                            <button class="tab-btn" data-target="leaveTableContainer">Leave / Availability</button>
+                        </div>
+                        <div class="card-body">
+                            <div id="staffTableContainer" class="table-responsive tab-content"></div>
+                            <div id="deptTableContainer" class="table-responsive tab-content hidden"></div>
+                            <div id="mappingTableContainer" class="table-responsive tab-content hidden"></div>
+                            <div id="leaveTableContainer" class="table-responsive tab-content hidden"></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- "How to Use" Modal -->
+    <div id="howToUseModal" class="modal-overlay hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>How to Use Radiant Schedule</h2>
+                <button id="closeModalBtn" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <ol class="step-list">
+                    <li>
+                        <span class="step-num">1</span>
+                        <div class="step-text">
+                            <strong>Define Schedule Horizon:</strong>
+                            <p>Enter the start and end dates for your schedule. Select default weekend absence options.</p>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="step-num">2</span>
+                        <div class="step-text">
+                            <strong>Download Template:</strong>
+                            <p>Click "Download Excel Template" to get a pre-formatted Excel workbook.</p>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="step-num">3</span>
+                        <div class="step-text">
+                            <strong>Populate Data:</strong>
+                            <p>Open the spreadsheet and fill out the sheets (Staff, Departments, Resource Mapping, Availability & Leave) following the column headers.</p>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="step-num">4</span>
+                        <div class="step-text">
+                            <strong>Upload & Validate:</strong>
+                            <p>Drag your completed file to the upload area. The system will instantly validate constraints and highlight any cell-level issues.</p>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay hidden">
+        <div class="spinner"></div>
+        <p>Parsing and validating Excel data...</p>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
